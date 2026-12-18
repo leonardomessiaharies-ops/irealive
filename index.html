@@ -4,48 +4,283 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IRLive — Go Live. Be Real.</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
+  :root {
+    --bg: #05060a;
+    --surface: #0d1017;
+    --border: #1c2330;
+    --text: #e8f6ff;
+    --muted: #9fb8c8;
+    --accent: #00eaff;
+    --accent-dim: rgba(0,234,255,0.12);
+  }
   * { margin:0; padding:0; box-sizing:border-box; }
   body {
-    background:#05060a;
-    color:#e8f6ff;
+    background: var(--bg);
+    color: var(--text);
     font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
-    min-height:100vh;
-    display:flex;
-    flex-direction:column;
-    align-items:center;
-    justify-content:center;
-    text-align:center;
-    padding:24px;
+    min-height: 100vh;
   }
-  h1 {
-    font-size:3rem;
-    letter-spacing:1px;
-    background:linear-gradient(90deg,#00eaff,#0077ff);
-    -webkit-background-clip:text;
-    background-clip:text;
-    color:transparent;
+  header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 18px 20px; border-bottom: 1px solid var(--border);
   }
-  p {
-    margin-top:16px;
-    font-size:1.1rem;
-    color:#9fb8c8;
-    max-width:480px;
+  .logo {
+    font-size: 1.4rem; font-weight: 700; letter-spacing: 1px;
+    background: linear-gradient(90deg,#00eaff,#0077ff);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  .badge {
-    margin-top:32px;
-    padding:10px 22px;
-    border:1px solid #00eaff;
-    border-radius:999px;
-    color:#00eaff;
-    font-size:0.9rem;
-    letter-spacing:1px;
+  main { max-width: 720px; margin: 0 auto; padding: 24px 20px 60px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; margin-bottom: 20px;
   }
+  h2 { font-size: 1.05rem; margin-bottom: 14px; color: var(--text); }
+  input {
+    width: 100%; padding: 12px 14px; margin-bottom: 10px;
+    background: #090b11; border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-size: 0.95rem;
+  }
+  input::placeholder { color: #5f7686; }
+  button {
+    width: 100%; padding: 12px; border-radius: 8px; border: none;
+    background: var(--accent); color: #001217; font-weight: 700;
+    font-size: 0.95rem; cursor: pointer;
+  }
+  button.secondary {
+    background: transparent; border: 1px solid var(--accent); color: var(--accent);
+    margin-top: 8px;
+  }
+  button.live-on { background: #ff3b3b; color: #fff; }
+  .msg { font-size: 0.85rem; margin-top: 8px; min-height: 18px; }
+  .msg.error { color: #ff6b6b; }
+  .msg.ok { color: #4ce0a0; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .pill {
+    font-size: 0.75rem; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--accent); color: var(--accent);
+  }
+  .pill.live { background:#ff3b3b; border-color:#ff3b3b; color:#fff; }
+  .creator {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 12px 0; border-bottom: 1px solid var(--border);
+  }
+  .creator:last-child { border-bottom:none; }
+  .creator-name { font-weight: 600; }
+  .empty { color: var(--muted); font-size: 0.9rem; text-align:center; padding: 20px 0; }
+  #authSection, #appSection { display:none; }
+  .toggle-link { color: var(--accent); font-size: 0.85rem; text-align:center; display:block; margin-top: 10px; cursor:pointer; }
 </style>
 </head>
 <body>
-  <h1>IRLive</h1>
-  <p>A global live-streaming platform. Go live, build your audience, be real — from anywhere in the world.</p>
-  <div class="badge">COMING SOON</div>
+
+<header>
+  <div class="logo">IRLive</div>
+  <div id="headerUser" class="msg"></div>
+</header>
+
+<main>
+
+  <!-- AUTH -->
+  <div id="authSection" class="card">
+    <h2 id="authTitle">Log in to IRLive</h2>
+    <input id="authEmail" type="email" placeholder="Email">
+    <input id="authPassword" type="password" placeholder="Password">
+    <input id="authUsername" type="text" placeholder="Username" style="display:none;">
+    <button id="authSubmit">Log In</button>
+    <div id="authMsg" class="msg"></div>
+    <span class="toggle-link" id="authToggle">Need an account? Sign up</span>
+  </div>
+
+  <!-- APP (after login) -->
+  <div id="appSection">
+    <div class="card row">
+      <div>
+        <div class="creator-name" id="meUsername">—</div>
+        <div class="msg" id="meStatus">offline</div>
+      </div>
+      <button id="goLiveBtn" style="width:auto; padding:10px 18px;">Go Live</button>
+    </div>
+
+    <div class="card">
+      <h2>Live Now</h2>
+      <div id="liveList"><div class="empty">Loading…</div></div>
+    </div>
+
+    <button class="secondary" id="logoutBtn">Log Out</button>
+  </div>
+
+</main>
+
+<script>
+const SUPABASE_URL = "https://wnaavcudtnequucdqnjo.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InduYWF2Y3VkdG5lcXV1Y2RxbmpvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1NzM3OTUsImV4cCI6MjExMzE0OTc5NX0.x_2pMiTkLaW1XEOzdm5Z0yMo71OHm8j88W980g8tzQU";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let isSignup = false;
+let currentUser = null;
+let currentProfile = null;
+let currentStream = null;
+
+const authSection = document.getElementById('authSection');
+const appSection = document.getElementById('appSection');
+const authTitle = document.getElementById('authTitle');
+const authEmail = document.getElementById('authEmail');
+const authPassword = document.getElementById('authPassword');
+const authUsername = document.getElementById('authUsername');
+const authSubmit = document.getElementById('authSubmit');
+const authMsg = document.getElementById('authMsg');
+const authToggle = document.getElementById('authToggle');
+const headerUser = document.getElementById('headerUser');
+const meUsername = document.getElementById('meUsername');
+const meStatus = document.getElementById('meStatus');
+const goLiveBtn = document.getElementById('goLiveBtn');
+const liveList = document.getElementById('liveList');
+const logoutBtn = document.getElementById('logoutBtn');
+
+authToggle.onclick = () => {
+  isSignup = !isSignup;
+  authTitle.textContent = isSignup ? "Create your IRLive account" : "Log in to IRLive";
+  authSubmit.textContent = isSignup ? "Sign Up" : "Log In";
+  authUsername.style.display = isSignup ? "block" : "none";
+  authToggle.textContent = isSignup ? "Already have an account? Log in" : "Need an account? Sign up";
+  authMsg.textContent = "";
+};
+
+authSubmit.onclick = async () => {
+  authMsg.textContent = "";
+  authMsg.className = "msg";
+  const email = authEmail.value.trim();
+  const password = authPassword.value;
+  if (!email || !password) {
+    authMsg.textContent = "Enter an email and password.";
+    authMsg.className = "msg error";
+    return;
+  }
+  authSubmit.disabled = true;
+  authSubmit.textContent = "Please wait…";
+
+  if (isSignup) {
+    const username = authUsername.value.trim();
+    if (!username) {
+      authMsg.textContent = "Pick a username.";
+      authMsg.className = "msg error";
+      authSubmit.disabled = false;
+      authSubmit.textContent = "Sign Up";
+      return;
+    }
+    const { data, error } = await sb.auth.signUp({
+      email, password,
+      options: { data: { username } }
+    });
+    if (error) {
+      authMsg.textContent = error.message;
+      authMsg.className = "msg error";
+      authSubmit.disabled = false;
+      authSubmit.textContent = "Sign Up";
+      return;
+    }
+    if (data.session) {
+      await onLoggedIn();
+    } else {
+      authMsg.textContent = "Check your email to confirm your account, then log in.";
+      authMsg.className = "msg ok";
+      authSubmit.disabled = false;
+      authSubmit.textContent = "Sign Up";
+    }
+  } else {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) {
+      authMsg.textContent = error.message;
+      authMsg.className = "msg error";
+      authSubmit.disabled = false;
+      authSubmit.textContent = "Log In";
+      return;
+    }
+    await onLoggedIn();
+  }
+};
+
+logoutBtn.onclick = async () => {
+  await sb.auth.signOut();
+  location.reload();
+};
+
+goLiveBtn.onclick = async () => {
+  if (!currentProfile) return;
+  goLiveBtn.disabled = true;
+  if (currentStream && currentStream.status === 'live') {
+    await sb.from('streams').update({ status: 'offline' }).eq('id', currentStream.id);
+  } else if (currentStream) {
+    await sb.from('streams').update({ status: 'live', started_at: new Date().toISOString() }).eq('id', currentStream.id);
+  } else {
+    const { data } = await sb.from('streams').insert({
+      user_id: currentProfile.id,
+      title: currentProfile.username + "'s stream",
+      status: 'live',
+      started_at: new Date().toISOString()
+    }).select().single();
+    currentStream = data;
+  }
+  await refreshMyStream();
+  await loadLiveList();
+  goLiveBtn.disabled = false;
+};
+
+async function onLoggedIn() {
+  const { data: { user } } = await sb.auth.getUser();
+  currentUser = user;
+  let { data: profile } = await sb.from('profiles').select('*').eq('id', user.id).single();
+  currentProfile = profile;
+  headerUser.textContent = profile ? profile.username : user.email;
+  meUsername.textContent = profile ? profile.username : user.email;
+  authSection.style.display = 'none';
+  appSection.style.display = 'block';
+  await refreshMyStream();
+  await loadLiveList();
+}
+
+async function refreshMyStream() {
+  const { data } = await sb.from('streams').select('*').eq('user_id', currentProfile.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  currentStream = data;
+  const live = currentStream && currentStream.status === 'live';
+  meStatus.textContent = live ? "🔴 You are live" : "offline";
+  goLiveBtn.textContent = live ? "End Stream" : "Go Live";
+  goLiveBtn.className = live ? "live-on" : "";
+}
+
+async function loadLiveList() {
+  const { data, error } = await sb
+    .from('streams')
+    .select('id, title, started_at, profiles(username)')
+    .eq('status', 'live')
+    .order('started_at', { ascending: false });
+
+  if (error || !data || data.length === 0) {
+    liveList.innerHTML = '<div class="empty">No one is live right now. Be the first — hit Go Live above.</div>';
+    return;
+  }
+  liveList.innerHTML = data.map(s => `
+    <div class="creator">
+      <div>
+        <div class="creator-name">${s.profiles ? s.profiles.username : 'Unknown'}</div>
+        <div class="msg">${s.title}</div>
+      </div>
+      <span class="pill live">LIVE</span>
+    </div>
+  `).join('');
+}
+
+(async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    await onLoggedIn();
+  } else {
+    authSection.style.display = 'block';
+  }
+})();
+</script>
+
 </body>
 </html>
